@@ -38,6 +38,18 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 
+const WORKS_PATH = "/works";
+
+const NAV_ITEMS = [
+  { label: "Your work", href: "/works" },
+  { label: "Projects", href: "/projects" },
+  { label: "Filters", href: "/filters" },
+  { label: "Dashboards", href: "/dashboards" },
+  { label: "Teams", href: "/teams" },
+  { label: "Plans", href: "/plans" },
+  { label: "Apps", href: "/apps" },
+] as const;
+
 const RECENT_PROJECTS = [
   {
     id: "landing-page",
@@ -81,7 +93,7 @@ export default function DashboardLayout({
             </Tooltip>
 
             <Link
-              href="/projects/landing-page/board"
+              href={WORKS_PATH}
               className="flex items-center gap-2 rounded-md px-2 py-1 text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-100"
             >
               <span className="flex h-5 w-5 items-center justify-center rounded bg-[#2684FF] text-white shadow-xs">
@@ -91,46 +103,63 @@ export default function DashboardLayout({
             </Link>
 
             <nav className="ml-2 hidden items-center gap-0.5 lg:flex">
-              {[
-                "Your work",
-                "Projects",
-                "Filters",
-                "Dashboards",
-                "Teams",
-                "Plans",
-                "Apps",
-              ].map((item) => (
-                <DropdownMenu key={item}>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className={cn(
-                        "h-8 gap-1 px-2.5 text-[13px] font-medium text-slate-600 transition-all duration-150 hover:bg-slate-100 hover:text-slate-900 data-[state=open]:bg-blue-50 data-[state=open]:text-[#0052CC]",
-                        item === "Projects" && "text-[#0052CC]",
-                      )}
+              {NAV_ITEMS.map(({ label, href }) => {
+                const isActive =
+                  pathname === href || pathname?.startsWith(`${href}/`);
+
+                return (
+                  <DropdownMenu key={label}>
+                    <div className="group/nav flex items-center">
+                      <Button
+                        asChild
+                        variant="ghost"
+                        size="sm"
+                        className={cn(
+                          "h-8 rounded-r-none px-2.5 text-[13px] font-medium transition-all duration-150 hover:bg-slate-100",
+                          isActive
+                            ? "font-semibold text-[#0052CC]"
+                            : "text-slate-600 hover:text-slate-900",
+                        )}
+                      >
+                        <Link href={href}>{label}</Link>
+                      </Button>
+
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`${label} quick menu`}
+                          className={cn(
+                            "-ml-1 h-8 w-6 rounded-l-none px-0 text-slate-500 transition-all duration-150 hover:bg-slate-100 hover:text-slate-900 data-[state=open]:bg-blue-50 data-[state=open]:text-[#0052CC]",
+                            isActive && "text-[#0052CC]",
+                          )}
+                        >
+                          <ChevronDown className="h-3.5 w-3.5 opacity-75 transition-transform duration-150 group-data-[state=open]/nav:rotate-180" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                    </div>
+
+                    <DropdownMenuContent
+                      align="start"
+                      className="animate-in fade-in-0 zoom-in-95 w-52"
                     >
-                      {item}
-                      <ChevronDown className="h-3.5 w-3.5 opacity-70" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent
-                    align="start"
-                    className="w-48 animate-in fade-in-0 zoom-in-95"
-                  >
-                    <DropdownMenuLabel>{item}</DropdownMenuLabel>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem asChild>
-                      <Link href="/projects/landing-page/board">
-                        Landing page
-                      </Link>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem asChild>
-                      <Link href="/projects">View all projects</Link>
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              ))}
+                      <DropdownMenuLabel>{label}</DropdownMenuLabel>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem asChild>
+                        <Link href={href}>Open {label}</Link>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem asChild>
+                        <Link href="/projects/landing-page/board">
+                          Landing page
+                        </Link>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem asChild>
+                        <Link href="/projects">View all projects</Link>
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                );
+              })}
             </nav>
 
             <Button
@@ -146,7 +175,7 @@ export default function DashboardLayout({
               variant="outline"
               className="hidden h-7 cursor-pointer items-center gap-1.5 rounded-full border-purple-200 bg-purple-50/80 px-2.5 text-xs font-medium text-purple-700 transition-colors hover:bg-purple-100 sm:flex"
             >
-              <span className="h-2 w-2 rounded-full bg-purple-500 animate-pulse" />
+              <span className="h-2 w-2 animate-pulse rounded-full bg-purple-500" />
               30 days left
             </Badge>
 

@@ -11,4 +11,7 @@ export const APP_ROUTES = {
   SETTINGS_SECURITY: "/settings/security",
   SETTINGS_ACCESS_CONTROL: "/settings/access-control",
   SETTINGS_AUDIT_LOGS: "/settings/audit-logs",
+  ONBOARDING: "/onboarding",
+  ONBOARDING_STEP: (step: "site" | "work" | "template" | "create-project") =>
+    `/onboarding?step=${step}`,
 } as const;

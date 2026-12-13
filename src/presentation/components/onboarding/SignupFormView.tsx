@@ -2,31 +2,49 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { CheckCircle2, Layers } from "lucide-react";
+import { CheckCircle2, Layers, Loader2 } from "lucide-react";
+import { container } from "@/infrastructure/config/container";
 import { Button } from "@/presentation/components/ui/button";
 import { Input } from "@/presentation/components/ui/input";
 import { Separator } from "@/presentation/components/ui/separator";
 
 interface SignupFormViewProps {
   defaultEmail?: string;
-  onSubmitEmail: (email: string) => void;
+  onSubmitEmail?: (email: string) => void | Promise<void>;
   onSocialLogin?: (
     provider: "google" | "microsoft" | "apple" | "slack",
   ) => void;
 }
 
 export function SignupFormView({
-  defaultEmail = "chandashrestha@gmail.com",
+  defaultEmail = "",
   onSubmitEmail,
   onSocialLogin,
 }: SignupFormViewProps) {
   const [email, setEmail] = React.useState(defaultEmail);
+  const [submitting, setSubmitting] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const submittingRef = React.useRef(false);
   const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim()) return;
-    onSubmitEmail(email.trim());
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !isValidEmail || submittingRef.current) return;
+
+    submittingRef.current = true;
+    setSubmitting(true);
+    setError(null);
+
+    try {
+      await container.requestRegisterOtpUseCase.execute(trimmedEmail);
+      await onSubmitEmail?.(trimmedEmail);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to send OTP");
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -47,6 +65,12 @@ export function SignupFormView({
         <p className="mt-1 text-center text-xs text-[#44546f]">
           It&apos;s free for up to 10 users - no credit card needed.
         </p>
+
+        {error && (
+          <div className="mt-4 w-full rounded-[4px] border border-[#f87168] bg-[#ffeceb] px-3 py-2 text-xs text-[#ae2e24]">
+            {error}
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="mt-6 w-full space-y-4">
           <div>
@@ -96,8 +120,19 @@ export function SignupFormView({
             .
           </p>
 
-          <Button type="submit" className="h-10 w-full font-semibold">
-            Sign up
+          <Button
+            type="submit"
+            disabled={!isValidEmail || submitting}
+            className="h-10 w-full font-semibold"
+          >
+            {submitting ? (
+              <span className="flex items-center gap-2">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Sending code...
+              </span>
+            ) : (
+              "Sign up"
+            )}
           </Button>
         </form>
 

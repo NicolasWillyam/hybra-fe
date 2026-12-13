@@ -1,13 +1,15 @@
 "use client";
 
 import * as React from "react";
+import { Loader2 } from "lucide-react";
+import { container } from "@/infrastructure/config/container";
 import { Button } from "@/presentation/components/ui/button";
 import { BrandLogo } from "./BrandLogo";
 
 interface OtpVerificationStepProps {
   email: string;
-  onVerify: (code: string) => void;
-  onResend?: () => void;
+  onVerify?: (code: string, registrationTicket: string) => void | Promise<void>;
+  onResend?: () => void | Promise<void>;
 }
 
 export function OtpVerificationStep({
@@ -23,6 +25,12 @@ export function OtpVerificationStep({
     "",
     "",
   ]);
+  const [verifying, setVerifying] = React.useState(false);
+  const [resending, setResending] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = React.useState<string | null>(null);
+  const verifyingRef = React.useRef(false);
+  const resendingRef = React.useRef(false);
   const inputsRef = React.useRef<Array<HTMLInputElement | null>>([]);
 
   const handleChange = (idx: number, val: string) => {
@@ -65,10 +73,48 @@ export function OtpVerificationStep({
 
   const code = digits.join("");
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (code.length < 4) return;
-    onVerify(code);
+    if (code.length < 6 || verifyingRef.current) return;
+
+    verifyingRef.current = true;
+    setVerifying(true);
+    setError(null);
+    setInfoMessage(null);
+
+    try {
+      const registrationTicket =
+        await container.verifyRegisterOtpUseCase.execute(email, code);
+      if (!registrationTicket) {
+        throw new Error("Missing registrationTicket");
+      }
+      await onVerify?.(code, registrationTicket);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Invalid OTP code");
+    } finally {
+      verifyingRef.current = false;
+      setVerifying(false);
+    }
+  };
+
+  const handleResendClick = async () => {
+    if (resendingRef.current || verifyingRef.current) return;
+
+    resendingRef.current = true;
+    setResending(true);
+    setError(null);
+    setInfoMessage(null);
+
+    try {
+      await container.resendRegisterOtpUseCase.execute(email);
+      setInfoMessage("A new code has been sent to your email.");
+      await onResend?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to resend code");
+    } finally {
+      resendingRef.current = false;
+      setResending(false);
+    }
   };
 
   return (
@@ -84,6 +130,18 @@ export function OtpVerificationStep({
         <p className="mt-0.5 text-center text-xs font-semibold text-[#172b4d]">
           {email}
         </p>
+
+        {error && (
+          <div className="mt-4 w-full rounded-[3px] border border-[#f87168] bg-[#ffeceb] px-3 py-2 text-xs text-[#ae2e24]">
+            {error}
+          </div>
+        )}
+
+        {infoMessage && (
+          <div className="mt-4 w-full rounded-[3px] border border-[#4bce97] bg-[#dcfff1] px-3 py-2 text-xs text-[#216e4e]">
+            {infoMessage}
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="mt-6 w-full space-y-5">
           <div className="flex items-center justify-center gap-2">
@@ -105,17 +163,29 @@ export function OtpVerificationStep({
             ))}
           </div>
 
-          <Button type="submit" className="h-10 w-full font-semibold">
-            Verify
+          <Button
+            type="submit"
+            disabled={code.length < 6 || verifying}
+            className="h-10 w-full font-semibold"
+          >
+            {verifying ? (
+              <span className="flex items-center gap-2">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Verifying...
+              </span>
+            ) : (
+              "Verify"
+            )}
           </Button>
         </form>
 
         <button
           type="button"
-          onClick={onResend}
-          className="mt-4 text-xs font-medium text-[#0c66e4] hover:underline cursor-pointer"
+          disabled={resending || verifying}
+          onClick={handleResendClick}
+          className="mt-4 cursor-pointer text-xs font-medium text-[#0c66e4] hover:underline disabled:cursor-not-allowed disabled:text-[#626f86] disabled:no-underline"
         >
-          Didn&apos;t receive an email? Resend email
+          {resending ? "Resending..." : "Didn't receive an email? Resend email"}
         </button>
       </div>
 

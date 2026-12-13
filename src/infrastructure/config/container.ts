@@ -19,8 +19,13 @@ import { HttpRbacRepository } from "../repositories/http-rbac.repository";
 import { HttpSecurityRepository } from "../repositories/http-security.repository";
 import { HttpTaskRepository } from "../repositories/http-task.repository";
 import { HttpUserRepository } from "../repositories/http-user.repository";
+import { RequestRegisterOtpUseCase } from "@/application/auth/request-register-otp.use-case";
+import { VerifyRegisterOtpUseCase } from "@/application/auth/verify-register-otp.use-case";
+import { ResendRegisterOtpUseCase } from "@/application/auth/resend-register-otp.use-case";
+import { CompleteRegistrationUseCase } from "@/application/auth/complete-register-otp.use-case";
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1";
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1";
 
 const httpClient = new HttpClient(API_BASE_URL);
 
@@ -66,4 +71,8 @@ export const container = {
     moveTaskStatus: new MoveTaskStatusUseCase(taskRepository),
     filterTasks: new FilterTasksUseCase(),
   },
+  requestRegisterOtpUseCase: new RequestRegisterOtpUseCase(authRepository),
+  verifyRegisterOtpUseCase: new VerifyRegisterOtpUseCase(authRepository),
+  resendRegisterOtpUseCase: new ResendRegisterOtpUseCase(authRepository),
+  completeRegistrationUseCase: new CompleteRegistrationUseCase(authRepository),
 } as const;

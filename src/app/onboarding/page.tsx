@@ -1,71 +1,37 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
-import { AccountDetailsStep } from "@/presentation/components/onboarding/AccountDetailsStep";
-import { AuthSignupForm } from "@/presentation/components/onboarding/AuthSignupForm";
-import { OtpVerificationStep } from "@/presentation/components/onboarding/OtpVerificationStep";
+import { useRouter, useSearchParams } from "next/navigation";
+import { container } from "@/infrastructure/config/container";
 import { SiteSetupStep } from "@/presentation/components/onboarding/SiteSetupStep";
 import { TemplateSelectStep } from "@/presentation/components/onboarding/TemplateSelectStep";
 import { WorkTypeStep } from "@/presentation/components/onboarding/WorkTypeStep";
 import { CreateProjectForm } from "@/presentation/components/projects/CreateProjectForm";
-import { container } from "@/infrastructure/config/container";
 import { APP_ROUTES } from "@/shared/constants/routes";
 
-type FlowStep =
-  | "signup"
-  | "otp"
-  | "details"
-  | "site"
-  | "work"
-  | "template"
-  | "create-project";
+type OnboardingStep = "site" | "work" | "template" | "create-project";
 
-export default function OnboardingFlowPage() {
+const VALID_STEPS: OnboardingStep[] = [
+  "site",
+  "work",
+  "template",
+  "create-project",
+];
+
+function OnboardingFlowContent() {
   const router = useRouter();
-  const [step, setStep] = React.useState<FlowStep>("signup");
-  const [email, setEmail] = React.useState("");
-  const [fullName, setFullName] = React.useState("");
-  const [password, setPassword] = React.useState("");
+  const searchParams = useSearchParams();
+
+  const rawStep = searchParams.get("step") as OnboardingStep | null;
+  const step: OnboardingStep =
+    rawStep && VALID_STEPS.includes(rawStep) ? rawStep : "site";
+
   const [workType, setWorkType] = React.useState<string>("Design");
-  const [templateId, setTemplateId] = React.useState<string>("web-design-process");
+  const [templateId, setTemplateId] =
+    React.useState<string>("web-design-process");
 
-  const handleSignupEmail = (inputEmail: string) => {
-    setEmail(inputEmail);
-    setStep("otp");
-  };
-
-  const handleVerifyOtp = async (code: string) => {
-    try {
-      await container.repositories.auth.verifyEmail(code);
-    } catch {
-      // fallback for local flow
-    }
-    setStep("details");
-  };
-
-  const handleResendOtp = async () => {
-    if (!email) return;
-    try {
-      await container.repositories.auth.resendVerification(email);
-    } catch {
-      // ignore in demo mode
-    }
-  };
-
-  const handleCompleteDetails = async (payload: { fullName: string; password: string }) => {
-    setFullName(payload.fullName);
-    setPassword(payload.password);
-    try {
-      await container.repositories.auth.register({
-        email,
-        fullName: payload.fullName,
-        password: payload.password,
-      });
-    } catch {
-      // ignore if already registered or offline
-    }
-    setStep("site");
+  const goToStep = (nextStep: OnboardingStep) => {
+    router.push(`/onboarding?step=${nextStep}`);
   };
 
   const handleCreateProject = async (payload: {
@@ -81,38 +47,8 @@ export default function OnboardingFlowPage() {
     router.push(APP_ROUTES.PROJECT_BOARD(created.id));
   };
 
-  if (step === "signup") {
-    return (
-      <AuthSignupForm
-        defaultEmail={email}
-        onSubmitEmail={handleSignupEmail}
-        onSocialSelect={() => setStep("site")}
-      />
-    );
-  }
-
-  if (step === "otp") {
-    return (
-      <OtpVerificationStep
-        email={email}
-        onVerify={handleVerifyOtp}
-        onResend={handleResendOtp}
-      />
-    );
-  }
-
-  if (step === "details") {
-    return (
-      <AccountDetailsStep
-        email={email}
-        defaultFullName={fullName}
-        onComplete={handleCompleteDetails}
-      />
-    );
-  }
-
   if (step === "site") {
-    return <SiteSetupStep onContinue={() => setStep("work")} />;
+    return <SiteSetupStep onContinue={() => goToStep("work")} />;
   }
 
   if (step === "work") {
@@ -121,7 +57,7 @@ export default function OnboardingFlowPage() {
         selected={workType}
         onSelect={(selectedWork) => {
           setWorkType(selectedWork);
-          setStep("template");
+          goToStep("template");
         }}
       />
     );
@@ -131,10 +67,10 @@ export default function OnboardingFlowPage() {
     return (
       <TemplateSelectStep
         defaultTemplateId={templateId}
-        onBack={() => setStep("work")}
+        onBack={() => goToStep("work")}
         onContinue={(tpl) => {
           setTemplateId(tpl);
-          setStep("create-project");
+          goToStep("create-project");
         }}
       />
     );
@@ -146,11 +82,19 @@ export default function OnboardingFlowPage() {
         templateId === "kanban"
           ? "Kanban"
           : templateId === "scrum"
-          ? "Scrum"
-          : "Web design process"
+            ? "Scrum"
+            : "Web design process"
       }
-      onBack={() => setStep("template")}
+      onBack={() => goToStep("template")}
       onSubmit={handleCreateProject}
     />
+  );
+}
+
+export default function OnboardingFlowPage() {
+  return (
+    <React.Suspense fallback={null}>
+      <OnboardingFlowContent />
+    </React.Suspense>
   );
 }

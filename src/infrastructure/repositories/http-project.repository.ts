@@ -1,5 +1,8 @@
 import { Project } from "@/domain/entities/project.entity";
-import { CreateProjectInput, ProjectRepository } from "@/domain/repositories/project.repository";
+import {
+  CreateProjectInput,
+  ProjectRepository,
+} from "@/domain/repositories/project.repository";
 import { HttpClient } from "../http/http-client";
 import { ProjectMapper } from "../mappers/project.mapper";
 
@@ -21,14 +24,17 @@ const DEFAULT_PROJECTS: Project[] = [
 export class HttpProjectRepository implements ProjectRepository {
   constructor(
     private readonly http: HttpClient,
-    private readonly useLocalFallback: boolean = true
+    private readonly useLocalFallback: boolean = true,
   ) {}
 
   private readLocal(): Project[] {
     if (typeof window === "undefined") return DEFAULT_PROJECTS;
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(DEFAULT_PROJECTS));
+      window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify(DEFAULT_PROJECTS),
+      );
       return DEFAULT_PROJECTS;
     }
     return JSON.parse(raw) as Project[];
@@ -52,7 +58,9 @@ export class HttpProjectRepository implements ProjectRepository {
 
   async getProjectById(id: string): Promise<Project> {
     try {
-      const dto = await this.http.get<Record<string, unknown>>(`/projects/${id}`);
+      const dto = await this.http.get<Record<string, unknown>>(
+        `/projects/${id}`,
+      );
       return ProjectMapper.toDomain(dto);
     } catch (err) {
       if (!this.useLocalFallback) throw err;
@@ -64,7 +72,10 @@ export class HttpProjectRepository implements ProjectRepository {
 
   async createProject(input: CreateProjectInput): Promise<Project> {
     try {
-      const dto = await this.http.post<Record<string, unknown>>("/projects", input);
+      const dto = await this.http.post<Record<string, unknown>>(
+        "/projects",
+        input,
+      );
       return ProjectMapper.toDomain(dto);
     } catch (err) {
       if (!this.useLocalFallback) throw err;

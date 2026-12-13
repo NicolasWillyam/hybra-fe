@@ -2,39 +2,96 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { CheckCircle2, Eye, EyeOff } from "lucide-react";
+import { CheckCircle2, Eye, EyeOff, Loader2 } from "lucide-react";
+import { container } from "@/infrastructure/config/container";
 import { Button } from "@/presentation/components/ui/button";
 import { Input } from "@/presentation/components/ui/input";
 import { BrandLogo } from "./BrandLogo";
 
 interface AccountDetailsStepProps {
   email: string;
+  registrationTicket?: string;
   defaultFullName?: string;
-  onComplete: (payload: { fullName: string; password: string }) => void;
+  onComplete?: (payload: {
+    fullName: string;
+    username: string;
+    password: string;
+  }) => void | Promise<void>;
+}
+
+function toValidUsername(value: string, fallbackEmail: string): string {
+  const base = (value || fallbackEmail.split("@")[0] || "user")
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9_]/g, "_")
+    .replace(/_+/g, "_")
+    .replace(/^_|_$/g, "");
+
+  const normalized =
+    base.length < 3 ? `${base}_user`.slice(0, 3) : base.slice(0, 30);
+  return normalized.length >= 3 ? normalized : "user_account";
 }
 
 export function AccountDetailsStep({
   email,
+  registrationTicket = "",
   defaultFullName = "",
   onComplete,
 }: AccountDetailsStepProps) {
   const [fullName, setFullName] = React.useState(defaultFullName);
   const [password, setPassword] = React.useState("");
   const [showPassword, setShowPassword] = React.useState(false);
+  const [submitting, setSubmitting] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const submittingRef = React.useRef(false);
 
   const strengthScore = React.useMemo(() => {
     let score = 0;
-    if (password.length >= 6) score++;
+    if (password.length >= 8) score++;
     if (password.length >= 10) score++;
     if (/[A-Z]/.test(password) && /[0-9]/.test(password)) score++;
     if (/[^A-Za-z0-9]/.test(password)) score++;
     return Math.min(score, 5);
   }, [password]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fullName.trim() || !password) return;
-    onComplete({ fullName: fullName.trim(), password });
+    const trimmedName = fullName.trim();
+    if (!trimmedName || password.length < 8 || submittingRef.current) {
+      if (password.length < 8) {
+        setError("Password must be at least 8 characters.");
+      }
+      return;
+    }
+
+    if (!registrationTicket.trim()) {
+      setError("Missing registration ticket. Please verify OTP again.");
+      return;
+    }
+
+    const username = toValidUsername(trimmedName, email);
+
+    submittingRef.current = true;
+    setSubmitting(true);
+    setError(null);
+
+    try {
+      await container.repositories.auth.completeRegistration({
+        registrationTicket: registrationTicket.trim(),
+        username,
+        password,
+      });
+      await onComplete?.({ fullName: trimmedName, username, password });
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to complete registration",
+      );
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -50,6 +107,12 @@ export function AccountDetailsStep({
         <h1 className="mt-4 text-center text-xl font-semibold text-[#172b4d]">
           Add your account details
         </h1>
+
+        {error && (
+          <div className="mt-4 w-full rounded-[3px] border border-[#f87168] bg-[#ffeceb] px-3 py-2 text-xs text-[#ae2e24]">
+            {error}
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="mt-6 w-full space-y-4">
           <div>
@@ -79,7 +142,8 @@ export function AccountDetailsStep({
               <Input
                 type={showPassword ? "text" : "password"}
                 required
-                placeholder="Create password"
+                minLength={8}
+                placeholder="Create password (min 8 chars)"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="pr-10"
@@ -122,8 +186,19 @@ export function AccountDetailsStep({
             .
           </p>
 
-          <Button type="submit" className="h-10 w-full font-semibold">
-            Continue
+          <Button
+            type="submit"
+            disabled={submitting}
+            className="h-10 w-full font-semibold"
+          >
+            {submitting ? (
+              <span className="flex items-center gap-2">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Creating account...
+              </span>
+            ) : (
+              "Continue"
+            )}
           </Button>
         </form>
       </div>

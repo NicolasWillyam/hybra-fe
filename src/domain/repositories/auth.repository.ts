@@ -12,6 +12,17 @@ export interface RegisterInput {
   fullName: string;
 }
 
+export interface RegisterCompleteInput {
+  registrationTicket: string;
+  email?: string;
+  username: string;
+  password: string;
+}
+
+export interface RegisterCompleteResult {
+  accessToken?: string;
+}
+
 export interface AuthRepository {
   login(input: LoginInput): Promise<{ user: User; tokens: AuthTokens }>;
   register(input: RegisterInput): Promise<void>;
@@ -22,4 +33,10 @@ export interface AuthRepository {
   resetPassword(token: string, newPassword: string): Promise<void>;
   verifyEmail(token: string): Promise<void>;
   resendVerification(email: string): Promise<void>;
+  requestRegisterOtp(email: string): Promise<void>;
+  verifyRegisterOtp(email: string, otp: string): Promise<string>;
+  resendRegisterOtp(email: string): Promise<void>;
+  completeRegistration(
+    input: RegisterCompleteInput,
+  ): Promise<RegisterCompleteResult>;
 }

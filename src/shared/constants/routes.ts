@@ -1,0 +1,14 @@
+export const APP_ROUTES = {
+  HOME: "/",
+  LOGIN: "/login",
+  REGISTER: "/register",
+  FORGOT_PASSWORD: "/forgot-password",
+  PROJECTS: "/projects",
+  PROJECT_BOARD: (projectId: string) => `/projects/${projectId}/board`,
+  PROJECT_LIST: (projectId: string) => `/projects/${projectId}/list`,
+  PROJECT_SETTINGS: (projectId: string) => `/projects/${projectId}/settings`,
+  SETTINGS_PROFILE: "/settings/profile",
+  SETTINGS_SECURITY: "/settings/security",
+  SETTINGS_ACCESS_CONTROL: "/settings/access-control",
+  SETTINGS_AUDIT_LOGS: "/settings/audit-logs",
+} as const;

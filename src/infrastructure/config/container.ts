@@ -1,0 +1,69 @@
+import { GetCurrentUserUseCase } from "@/application/auth/get-current-user.use-case";
+import { LoginUseCase } from "@/application/auth/login.use-case";
+import { LogoutUseCase } from "@/application/auth/logout.use-case";
+import { CalculateProjectProgressUseCase } from "@/application/projects/calculate-project-progress.use-case";
+import { GetProjectsUseCase } from "@/application/projects/get-projects.use-case";
+import { CheckPermissionUseCase } from "@/application/rbac/check-permission.use-case";
+import { AssignTaskUseCase } from "@/application/tasks/assign-task.use-case";
+import { CreateTaskUseCase } from "@/application/tasks/create-task.use-case";
+import { FilterTasksUseCase } from "@/application/tasks/filter-tasks.use-case";
+import { MoveTaskStatusUseCase } from "@/application/tasks/move-task-status.use-case";
+import { ListAssigneesUseCase } from "@/application/users/list-assignees.use-case";
+import { UpdateProfileUseCase } from "@/application/users/update-profile.use-case";
+import { HttpClient } from "../http/http-client";
+import { attachTokenRefreshInterceptor } from "../http/token-refresh.interceptor";
+import { HttpAuditLogRepository } from "../repositories/http-audit-log.repository";
+import { HttpAuthRepository } from "../repositories/http-auth.repository";
+import { HttpProjectRepository } from "../repositories/http-project.repository";
+import { HttpRbacRepository } from "../repositories/http-rbac.repository";
+import { HttpSecurityRepository } from "../repositories/http-security.repository";
+import { HttpTaskRepository } from "../repositories/http-task.repository";
+import { HttpUserRepository } from "../repositories/http-user.repository";
+
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1";
+
+const httpClient = new HttpClient(API_BASE_URL);
+
+const authRepository = new HttpAuthRepository(httpClient);
+const userRepository = new HttpUserRepository(httpClient);
+const rbacRepository = new HttpRbacRepository(httpClient);
+const securityRepository = new HttpSecurityRepository(httpClient);
+const auditLogRepository = new HttpAuditLogRepository(httpClient);
+const projectRepository = new HttpProjectRepository(httpClient, true);
+const taskRepository = new HttpTaskRepository(httpClient, true);
+
+attachTokenRefreshInterceptor(httpClient, async () => {
+  try {
+    const tokens = await authRepository.refresh();
+    return tokens.accessToken;
+  } catch {
+    return null;
+  }
+});
+
+export const container = {
+  httpClient,
+  repositories: {
+    auth: authRepository,
+    user: userRepository,
+    rbac: rbacRepository,
+    security: securityRepository,
+    auditLog: auditLogRepository,
+    project: projectRepository,
+    task: taskRepository,
+  },
+  useCases: {
+    login: new LoginUseCase(authRepository),
+    logout: new LogoutUseCase(authRepository),
+    getCurrentUser: new GetCurrentUserUseCase(authRepository),
+    listAssignees: new ListAssigneesUseCase(userRepository),
+    updateProfile: new UpdateProfileUseCase(userRepository),
+    checkPermission: new CheckPermissionUseCase(),
+    getProjects: new GetProjectsUseCase(projectRepository),
+    calculateProjectProgress: new CalculateProjectProgressUseCase(),
+    createTask: new CreateTaskUseCase(taskRepository),
+    assignTask: new AssignTaskUseCase(taskRepository),
+    moveTaskStatus: new MoveTaskStatusUseCase(taskRepository),
+    filterTasks: new FilterTasksUseCase(),
+  },
+} as const;

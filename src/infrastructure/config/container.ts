@@ -70,6 +70,8 @@ export const container = {
     assignTask: new AssignTaskUseCase(taskRepository),
     moveTaskStatus: new MoveTaskStatusUseCase(taskRepository),
     filterTasks: new FilterTasksUseCase(),
+    getBoardColumns: new FilterTasksUseCase(), // TODO
+    saveBoardColumns: new FilterTasksUseCase(), // TODO
   },
   requestRegisterOtpUseCase: new RequestRegisterOtpUseCase(authRepository),
   verifyRegisterOtpUseCase: new VerifyRegisterOtpUseCase(authRepository),

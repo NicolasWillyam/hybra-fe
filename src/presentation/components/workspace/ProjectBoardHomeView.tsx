@@ -411,7 +411,7 @@ export function ProjectBoardHomeView({
           </div>
         </main>
 
-        <QuickstartDrawer />
+        {/* <QuickstartDrawer /> */}
       </div>
 
       <Modal

@@ -72,6 +72,8 @@ import { ProjectAttachmentsView } from "@/presentation/components/board/ProjectA
 import { ProjectPagesView } from "@/presentation/components/board/ProjectPagesView";
 import { ProjectFormsView } from "@/presentation/components/board/ProjectFormsView";
 import { ProjectIssuesHybridView } from "@/presentation/components/board/ProjectIssuesHybridView";
+import { ProjectSummaryView } from "@/presentation/components/board/ProjectSummaryView";
+import { QuickstartDrawer } from "@/presentation/components/workspace/QuickstartDrawer";
 
 const INITIAL_CHECKLIST = [
   { id: "c1", title: "Project created", done: true },
@@ -394,7 +396,29 @@ export default function ProjectPage() {
           })}
         </div>
 
-        {activeTab === "List" ? (
+        {activeTab === "Summary" ? (
+          <ProjectSummaryView
+            projectId={projectId}
+            projectTitle={projectTitle}
+            issues={Object.values(issueDetailsMap)}
+            searchQuery={searchQuery}
+            onSelectIssue={(issueId) => {
+              setSelectedIssueId(issueId);
+              setDetailModalOpen(true);
+            }}
+            onSwitchTab={(tabName) => setActiveTab(tabName)}
+            onQuickCreate={() => handleOpenCreate("TODO")}
+            onAssignMe={(issueId) => {
+              const target = issueDetailsMap[issueId];
+              if (!target) return;
+              void handleUpdateIssueFromModal({
+                ...target,
+                assignee: "Sam Lee",
+                updatedAgo: "Just now",
+              });
+            }}
+          />
+        ) : activeTab === "List" ? (
           <ProjectListView
             rows={buildListRowsFromDetails(issueDetailsMap, searchQuery)}
             searchQuery={searchQuery}
@@ -675,104 +699,10 @@ export default function ProjectPage() {
       </div>
 
       {quickstartOpen && (
-        <aside
-          className={cn(
-            "animate-in slide-in-from-right-4 fade-in-0 flex shrink-0 flex-col justify-between border-l border-slate-200 bg-[#F7F8F9] transition-all duration-200",
-            quickstartExpanded ? "w-96" : "w-72",
-          )}
-        >
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-            <div className="relative h-28 w-full shrink-0 bg-gradient-to-r from-[#5243AA] via-[#365B9D] to-[#2684FF] p-4 text-white">
-              <button
-                type="button"
-                onClick={() => setQuickstartExpanded((prev) => !prev)}
-                className="absolute top-3 right-3 rounded p-1 text-white/80 transition-colors hover:bg-white/15 hover:text-white"
-              >
-                {quickstartExpanded ? (
-                  <Minimize2 className="h-3.5 w-3.5" />
-                ) : (
-                  <Maximize2 className="h-3.5 w-3.5" />
-                )}
-              </button>
-              <h3 className="mt-10 text-lg font-semibold tracking-tight">
-                Quickstart
-              </h3>
-            </div>
-
-            <div className="h-1.5 w-full bg-slate-200">
-              <div
-                className="h-full bg-[#4C9AFF] transition-all duration-300"
-                style={{ width: `${progressPercent}%` }}
-              />
-            </div>
-
-            <div className="divide-y divide-slate-200/80">
-              {checklist.map((step) => (
-                <div
-                  key={step.id}
-                  className="bg-white/80 transition-colors hover:bg-white"
-                >
-                  <button
-                    type="button"
-                    onClick={() => toggleChecklistItem(step.id)}
-                    className="flex w-full items-start gap-2.5 px-4 py-3 text-left"
-                  >
-                    {step.done ? (
-                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#4C9AFF]" />
-                    ) : (
-                      <Circle className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
-                    )}
-                    <span
-                      className={cn(
-                        "text-[13px] leading-snug font-medium",
-                        step.done ? "text-slate-800" : "text-slate-700",
-                      )}
-                    >
-                      {step.title}
-                    </span>
-                  </button>
-
-                  {step.hasGuide && (
-                    <div className="px-4 pb-3.5 pl-10">
-                      <div className="rounded-md border border-slate-200 bg-white p-2.5 shadow-2xs">
-                        <div className="mb-1.5 text-[11px] font-semibold text-slate-700">
-                          List
-                        </div>
-                        <div className="space-y-1.5">
-                          <div className="h-1.5 w-full rounded bg-slate-100" />
-                          <div className="h-1.5 w-4/5 rounded bg-blue-100" />
-                          <div className="h-1.5 w-3/5 rounded bg-purple-100" />
-                        </div>
-                      </div>
-                      <p className="mt-2.5 text-[11px] leading-relaxed text-slate-500">
-                        The list view helps you manage and update your work
-                        items quickly and easily, just like the spreadsheets
-                        you&apos;re familiar with.
-                      </p>
-                      <Button
-                        size="sm"
-                        className="mt-2.5 h-7 rounded-[3px] bg-[#6554C0] px-3 text-xs font-medium text-white hover:bg-[#5243AA]"
-                      >
-                        Guide me
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="border-t border-slate-200 bg-[#F7F8F9] p-3 text-center">
-            <button
-              type="button"
-              onClick={() => setQuickstartOpen(false)}
-              className="inline-flex items-center gap-1 text-xs font-medium text-[#0052CC] hover:underline"
-            >
-              <X className="h-3 w-3" />
-              Dismiss Quickstart
-            </button>
-          </div>
-        </aside>
+        <QuickstartDrawer
+          projectId={projectId}
+          onGuideToList={() => setActiveTab("List")}
+        />
       )}
 
       <CreateIssueModal

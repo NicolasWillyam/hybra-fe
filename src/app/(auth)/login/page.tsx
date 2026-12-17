@@ -14,26 +14,23 @@ export default function LoginPage() {
   const redirectAfterLogin = React.useCallback(async () => {
     try {
       const projects = await container.useCases.getProjects.execute();
-      if (projects.length > 0) {
+      if (Array.isArray(projects) && projects.length > 0) {
         router.push(APP_ROUTES.PROJECT_BOARD(projects[0].id));
         return;
       }
     } catch {
-      // fallback to onboarding when no project exists
+      // fallback to onboarding when no project exists or fetching projects fails
     }
     router.push("/onboarding");
   }, [router]);
 
-  const handleLoginSubmit = async ({
-    email,
-    password,
-  }: {
-    email: string;
-    password: string;
-  }) => {
-    await login({ email, password });
-    await redirectAfterLogin();
-  };
+  const handleLoginSubmit = React.useCallback(
+    async ({ email, password }: { email: string; password: string }) => {
+      await login({ email, password });
+      await redirectAfterLogin();
+    },
+    [login, redirectAfterLogin],
+  );
 
   return (
     <LoginView

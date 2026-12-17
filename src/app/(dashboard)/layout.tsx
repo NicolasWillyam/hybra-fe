@@ -1,29 +1,41 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
-  LayoutGrid,
-  Search,
+  Activity,
   Bell,
-  HelpCircle,
-  Settings,
-  Plus,
   ChevronDown,
   FolderKanban,
-  Sparkles,
+  HelpCircle,
+  KeyRound,
+  LayoutGrid,
+  LogOut,
   MessageSquarePlus,
   PanelLeftClose,
   PanelLeftOpen,
+  Plus,
+  Search,
+  Settings,
+  ShieldCheck,
+  Sparkles,
+  User as UserIcon,
+  X,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Project } from "@/domain/entities/project.entity";
+import { container } from "@/infrastructure/config/container";
+import { httpClient } from "@/infrastructure/http/http-client";
+import { useAuth } from "@/presentation/hooks/useAuth";
+import { APP_ROUTES } from "@/shared/constants/routes";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -38,11 +50,11 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 
-const WORKS_PATH = "/works";
+const WORKS_PATH = APP_ROUTES.WORKS ?? "/works";
 
 const NAV_ITEMS = [
-  { label: "Your work", href: "/works" },
-  { label: "Projects", href: "/projects" },
+  { label: "Your work", href: WORKS_PATH },
+  { label: "Projects", href: APP_ROUTES.PROJECTS },
   { label: "Filters", href: "/filters" },
   { label: "Dashboards", href: "/dashboards" },
   { label: "Teams", href: "/teams" },
@@ -50,20 +62,71 @@ const NAV_ITEMS = [
   { label: "Apps", href: "/apps" },
 ] as const;
 
-const RECENT_PROJECTS = [
+const FALLBACK_PROJECTS = [
   {
     id: "landing-page",
     name: "Landing page",
+    key: "LP",
     type: "Team-managed software",
     iconBg: "bg-indigo-100 text-indigo-600",
   },
   {
     id: "h-pro-core",
     name: "H-Pro Core Platform",
+    key: "HPC",
     type: "Team-managed software",
     iconBg: "bg-blue-100 text-blue-600",
   },
 ];
+
+const PROJECT_ICON_STYLES = [
+  "bg-indigo-100 text-indigo-600",
+  "bg-blue-100 text-blue-600",
+  "bg-purple-100 text-purple-600",
+  "bg-emerald-100 text-emerald-600",
+  "bg-amber-100 text-amber-700",
+];
+
+interface CurrentUserInfo {
+  id?: string;
+  email?: string;
+  name?: string;
+  fullName?: string;
+  username?: string;
+  avatarUrl?: string;
+  avatar?: string;
+  role?: string;
+  roles?: Array<string | { name?: string }>;
+}
+
+function normalizeUser(raw: unknown): CurrentUserInfo | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as {
+    user?: CurrentUserInfo;
+    data?: CurrentUserInfo | { user?: CurrentUserInfo };
+  };
+  if (obj.user && typeof obj.user === "object") return obj.user;
+  if (obj.data && typeof obj.data === "object") {
+    if (
+      "user" in obj.data &&
+      obj.data.user &&
+      typeof obj.data.user === "object"
+    ) {
+      return obj.data.user;
+    }
+    return obj.data as CurrentUserInfo;
+  }
+  return obj as CurrentUserInfo;
+}
+
+function getInitials(name: string, email?: string): string {
+  const source = name.trim() || email?.split("@")[0] || "U";
+  const parts = source.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+  }
+  return source.slice(0, 2).toUpperCase();
+}
 
 export default function DashboardLayout({
   children,
@@ -71,7 +134,148 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const { user: authUser, logout } = useAuth();
+
+  const [mounted, setMounted] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [profile, setProfile] = useState<CurrentUserInfo | null>(null);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [feedbackSent, setFeedbackSent] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (authUser) {
+      setProfile((prev) => ({ ...prev, ...(authUser as CurrentUserInfo) }));
+    }
+  }, [authUser]);
+
+  useEffect(() => {
+    let active = true;
+
+    httpClient
+      .get<unknown>("/users/me")
+      .then((res) => {
+        if (!active) return;
+        const normalized = normalizeUser(res);
+        if (normalized) {
+          setProfile((prev) => ({ ...prev, ...normalized }));
+        }
+      })
+      .catch(() => {
+        // Fallback nếu chưa đăng nhập hoặc lỗi mạng
+      });
+
+    container.useCases.getProjects
+      .execute()
+      .then((list) => {
+        if (!active) return;
+        if (Array.isArray(list) && list.length > 0) {
+          setProjects(list);
+        }
+      })
+      .catch(() => {
+        // Fallback sang FALLBACK_PROJECTS
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      const isTyping =
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.isContentEditable;
+
+      if (event.key === "/" && !isTyping) {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (
+        event.key === "Escape" &&
+        document.activeElement === searchInputRef.current
+      ) {
+        setSearchQuery("");
+        searchInputRef.current?.blur();
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
+
+  const displayName = useMemo(() => {
+    if (!mounted) return "Member";
+    return (
+      profile?.fullName ||
+      profile?.name ||
+      profile?.username ||
+      profile?.email?.split("@")[0] ||
+      "Member"
+    );
+  }, [mounted, profile]);
+
+  const email = mounted ? (profile?.email ?? "") : "";
+  const avatarSrc = mounted ? profile?.avatarUrl || profile?.avatar : undefined;
+  const initials = useMemo(
+    () => getInitials(displayName, email),
+    [displayName, email],
+  );
+
+  const primaryRole = useMemo(() => {
+    if (!mounted || !profile) return null;
+    if (profile.role) return profile.role;
+    if (Array.isArray(profile.roles) && profile.roles.length > 0) {
+      const first = profile.roles[0];
+      return typeof first === "string" ? first : first?.name;
+    }
+    return null;
+  }, [mounted, profile]);
+
+  const sidebarProjects = useMemo(() => {
+    const source =
+      projects.length > 0
+        ? projects.map((p, idx) => ({
+            id: p.id,
+            name: p.name,
+            key: p.key,
+            type: "Team-managed software",
+            iconBg: PROJECT_ICON_STYLES[idx % PROJECT_ICON_STYLES.length],
+          }))
+        : FALLBACK_PROJECTS;
+
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return source;
+    return source.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) || p.key.toLowerCase().includes(q),
+    );
+  }, [projects, searchQuery]);
+
+  const handleLogout = async () => {
+    if (isLoggingOut) return;
+    setIsLoggingOut(true);
+    try {
+      await logout();
+    } finally {
+      setIsLoggingOut(false);
+    }
+  };
+
+  const handleFeedbackClick = () => {
+    setFeedbackSent(true);
+    window.setTimeout(() => setFeedbackSent(false), 2500);
+  };
 
   return (
     <TooltipProvider delayDuration={150}>
@@ -79,17 +283,21 @@ export default function DashboardLayout({
         <header className="sticky top-0 z-40 flex h-12 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-3 transition-colors">
           <div className="flex items-center gap-1.5">
             <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8 rounded-md text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                  onClick={() => setSidebarOpen((prev) => !prev)}
-                >
-                  <LayoutGrid className="h-4 w-4" />
-                </Button>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Switch apps and toggle sidebar"
+                    className="h-8 w-8 rounded-md text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                    onClick={() => setSidebarOpen((prev) => !prev)}
+                  />
+                }
+              >
+                <LayoutGrid className="h-4 w-4" />
               </TooltipTrigger>
-              <TooltipContent>Switch apps & toggle sidebar</TooltipContent>
+              <TooltipContent>Switch apps &amp; toggle sidebar</TooltipContent>
             </Tooltip>
 
             <Link
@@ -99,7 +307,7 @@ export default function DashboardLayout({
               <span className="flex h-5 w-5 items-center justify-center rounded bg-[#2684FF] text-white shadow-xs">
                 <Sparkles className="h-3.5 w-3.5" />
               </span>
-              <span className="tracking-tight">Jira</span>
+              <span className="tracking-tight">Hybra</span>
             </Link>
 
             <nav className="ml-2 hidden items-center gap-0.5 lg:flex">
@@ -110,69 +318,110 @@ export default function DashboardLayout({
                 return (
                   <DropdownMenu key={label}>
                     <div className="group/nav flex items-center">
-                      <Button
-                        asChild
-                        variant="ghost"
-                        size="sm"
+                      <Link
+                        href={href}
                         className={cn(
+                          buttonVariants({ variant: "ghost", size: "sm" }),
                           "h-8 rounded-r-none px-2.5 text-[13px] font-medium transition-all duration-150 hover:bg-slate-100",
                           isActive
                             ? "font-semibold text-[#0052CC]"
                             : "text-slate-600 hover:text-slate-900",
                         )}
                       >
-                        <Link href={href}>{label}</Link>
-                      </Button>
+                        {label}
+                      </Link>
 
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          aria-label={`${label} quick menu`}
-                          className={cn(
-                            "-ml-1 h-8 w-6 rounded-l-none px-0 text-slate-500 transition-all duration-150 hover:bg-slate-100 hover:text-slate-900 data-[state=open]:bg-blue-50 data-[state=open]:text-[#0052CC]",
-                            isActive && "text-[#0052CC]",
-                          )}
-                        >
-                          <ChevronDown className="h-3.5 w-3.5 opacity-75 transition-transform duration-150 group-data-[state=open]/nav:rotate-180" />
-                        </Button>
+                      <DropdownMenuTrigger
+                        render={
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`${label} quick menu`}
+                            className={cn(
+                              "-ml-1 h-8 w-6 rounded-l-none px-0 text-slate-500 transition-all duration-150 hover:bg-slate-100 hover:text-slate-900 data-[state=open]:bg-blue-50 data-[state=open]:text-[#0052CC]",
+                              isActive && "text-[#0052CC]",
+                            )}
+                          />
+                        }
+                      >
+                        <ChevronDown className="h-3.5 w-3.5 opacity-75 transition-transform duration-150 group-data-[state=open]/nav:rotate-180" />
                       </DropdownMenuTrigger>
                     </div>
 
                     <DropdownMenuContent
                       align="start"
-                      className="animate-in fade-in-0 zoom-in-95 w-52"
+                      className="animate-in fade-in-0 zoom-in-95 w-56"
                     >
-                      <DropdownMenuLabel>{label}</DropdownMenuLabel>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem asChild>
-                        <Link href={href}>Open {label}</Link>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem asChild>
-                        <Link href="/projects/landing-page/board">
-                          Landing page
-                        </Link>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem asChild>
-                        <Link href="/projects">View all projects</Link>
-                      </DropdownMenuItem>
+                      <DropdownMenuGroup>
+                        <DropdownMenuLabel>{label}</DropdownMenuLabel>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          render={<Link href={href}>Open {label}</Link>}
+                        />
+                        {sidebarProjects.slice(0, 3).map((proj) => (
+                          <DropdownMenuItem
+                            key={proj.id}
+                            render={
+                              <Link href={APP_ROUTES.PROJECT_BOARD(proj.id)}>
+                                {proj.name}
+                              </Link>
+                            }
+                          />
+                        ))}
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          render={
+                            <Link href={APP_ROUTES.PROJECTS}>
+                              View all projects
+                            </Link>
+                          }
+                        />
+                      </DropdownMenuGroup>
                     </DropdownMenuContent>
                   </DropdownMenu>
                 );
               })}
             </nav>
 
-            <Button
-              size="sm"
-              className="ml-1.5 h-8 gap-1 rounded-[3px] bg-[#0052CC] px-3 text-[13px] font-semibold text-white shadow-xs transition-all duration-150 hover:bg-[#0747A6] active:scale-[0.98]"
-            >
-              Create
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="ml-1.5 h-8 gap-1 rounded-[3px] bg-[#0052CC] px-3 text-[13px] font-semibold text-white shadow-xs transition-all duration-150 hover:bg-[#0747A6] active:scale-[0.98]"
+                  />
+                }
+              >
+                Create
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-52">
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>Create new</DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    render={
+                      <Link href={APP_ROUTES.ONBOARDING}>New project</Link>
+                    }
+                  />
+                  <DropdownMenuItem
+                    onClick={() => {
+                      const targetId = sidebarProjects[0]?.id ?? "landing-page";
+                      router.push(APP_ROUTES.PROJECT_BOARD(targetId));
+                    }}
+                  >
+                    New issue on board
+                  </DropdownMenuItem>
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
 
           <div className="flex items-center gap-2">
             <Badge
               variant="outline"
+              onClick={() => router.push(APP_ROUTES.SETTINGS_PROFILE)}
               className="hidden h-7 cursor-pointer items-center gap-1.5 rounded-full border-purple-200 bg-purple-50/80 px-2.5 text-xs font-medium text-purple-700 transition-colors hover:bg-purple-100 sm:flex"
             >
               <span className="h-2 w-2 animate-pulse rounded-full bg-purple-500" />
@@ -182,48 +431,247 @@ export default function DashboardLayout({
             <div className="relative hidden w-44 md:block lg:w-56">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <Input
+                ref={searchInputRef}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search"
-                className="h-8 rounded-[3px] border-slate-300 bg-white pl-8 text-[13px] transition-all focus-visible:border-[#2684FF] focus-visible:ring-2 focus-visible:ring-[#2684FF]/20"
+                className="h-8 rounded-[3px] border-slate-300 bg-white pr-7 pl-8 text-[13px] transition-all focus-visible:border-[#2684FF] focus-visible:ring-2 focus-visible:ring-[#2684FF]/20"
               />
+              {searchQuery ? (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => setSearchQuery("")}
+                  className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              ) : null}
             </div>
 
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8 rounded-full text-slate-600 hover:bg-slate-100"
-            >
-              <Bell className="h-4 w-4" />
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Notifications"
+                    className="h-8 w-8 rounded-full text-slate-600 hover:bg-slate-100"
+                  />
+                }
+              >
+                <Bell className="h-4 w-4" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-72">
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>Notifications</DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    render={
+                      <Link href={APP_ROUTES.SETTINGS_AUDIT_LOGS}>
+                        View recent workspace activity
+                      </Link>
+                    }
+                  />
+                  <DropdownMenuItem
+                    render={
+                      <Link href={WORKS_PATH}>Check assigned work items</Link>
+                    }
+                  />
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
 
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8 rounded-full text-slate-600 hover:bg-slate-100"
-            >
-              <HelpCircle className="h-4 w-4" />
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Help"
+                    className="h-8 w-8 rounded-full text-slate-600 hover:bg-slate-100"
+                  />
+                }
+              >
+                <HelpCircle className="h-4 w-4" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>Help &amp; shortcuts</DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onClick={() => searchInputRef.current?.focus()}
+                  >
+                    Press / to quick search
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    render={
+                      <Link href={APP_ROUTES.SETTINGS_SECURITY}>
+                        Security &amp; active sessions
+                      </Link>
+                    }
+                  />
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
 
             <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  asChild
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8 rounded-full text-slate-600 hover:bg-slate-100"
-                >
-                  <Link href="/settings/profile">
-                    <Settings className="h-4 w-4" />
-                  </Link>
-                </Button>
+              <TooltipTrigger
+                render={
+                  <Link
+                    href={APP_ROUTES.SETTINGS_PROFILE}
+                    aria-label="Settings"
+                    className={cn(
+                      buttonVariants({ variant: "ghost", size: "icon" }),
+                      "h-8 w-8 rounded-full text-slate-600 hover:bg-slate-100",
+                    )}
+                  />
+                }
+              >
+                <Settings className="h-4 w-4" />
               </TooltipTrigger>
               <TooltipContent>Settings</TooltipContent>
             </Tooltip>
 
-            <Avatar className="h-7 w-7 cursor-pointer border border-slate-200 transition-transform hover:scale-105">
-              <AvatarFallback className="bg-slate-900 text-[11px] font-semibold text-white">
-                SL
-              </AvatarFallback>
-            </Avatar>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <button
+                    type="button"
+                    aria-label="Account menu"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-full pr-1.5 pl-0.5 transition-colors hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-[#2684FF]/30 focus-visible:outline-none"
+                  />
+                }
+              >
+                <Avatar className="h-7 w-7 cursor-pointer border border-slate-200 transition-transform hover:scale-105">
+                  {avatarSrc ? (
+                    <AvatarImage src={avatarSrc} alt={displayName} />
+                  ) : null}
+                  <AvatarFallback className="bg-slate-900 text-[11px] font-semibold text-white">
+                    {initials}
+                  </AvatarFallback>
+                </Avatar>
+                <ChevronDown className="h-3.5 w-3.5 text-slate-500" />
+              </DropdownMenuTrigger>
+
+              <DropdownMenuContent
+                align="end"
+                sideOffset={8}
+                className="w-72 rounded-[6px] border-slate-200 p-1.5 shadow-lg"
+              >
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel className="px-2 py-1 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
+                    Account
+                  </DropdownMenuLabel>
+
+                  <div className="mb-1.5 flex items-center gap-2.5 rounded-[4px] bg-slate-50 px-2.5 py-2">
+                    <Avatar className="h-9 w-9 shrink-0 border border-slate-200">
+                      {avatarSrc ? (
+                        <AvatarImage src={avatarSrc} alt={displayName} />
+                      ) : null}
+                      <AvatarFallback className="bg-slate-900 text-xs font-semibold text-white">
+                        {initials}
+                      </AvatarFallback>
+                    </Avatar>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <p className="truncate text-[13px] font-semibold text-slate-900">
+                          {displayName}
+                        </p>
+                        {primaryRole ? (
+                          <Badge
+                            variant="secondary"
+                            className="rounded-[3px] bg-[#E9F2FF] px-1.5 py-0 text-[10px] font-semibold text-[#0052CC]"
+                          >
+                            {primaryRole}
+                          </Badge>
+                        ) : null}
+                      </div>
+                      {email ? (
+                        <p className="truncate text-xs text-slate-500">
+                          {email}
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
+                </DropdownMenuGroup>
+
+                <DropdownMenuSeparator />
+
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel className="px-2 py-1 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
+                    Settings
+                  </DropdownMenuLabel>
+
+                  <DropdownMenuItem
+                    className="cursor-pointer py-2"
+                    render={
+                      <Link
+                        href={APP_ROUTES.SETTINGS_PROFILE}
+                        className="flex items-center gap-2.5 text-[13px]"
+                      >
+                        <UserIcon className="h-4 w-4 text-slate-500" />
+                        <span>Profile</span>
+                      </Link>
+                    }
+                  />
+
+                  <DropdownMenuItem
+                    className="cursor-pointer py-2"
+                    render={
+                      <Link
+                        href={APP_ROUTES.SETTINGS_SECURITY}
+                        className="flex items-center gap-2.5 text-[13px]"
+                      >
+                        <KeyRound className="h-4 w-4 text-slate-500" />
+                        <span>Security &amp; sessions</span>
+                      </Link>
+                    }
+                  />
+
+                  <DropdownMenuItem
+                    className="cursor-pointer py-2"
+                    render={
+                      <Link
+                        href={APP_ROUTES.SETTINGS_ACCESS_CONTROL}
+                        className="flex items-center gap-2.5 text-[13px]"
+                      >
+                        <ShieldCheck className="h-4 w-4 text-slate-500" />
+                        <span>Access control &amp; API keys</span>
+                      </Link>
+                    }
+                  />
+
+                  <DropdownMenuItem
+                    className="cursor-pointer py-2"
+                    render={
+                      <Link
+                        href={APP_ROUTES.SETTINGS_AUDIT_LOGS}
+                        className="flex items-center gap-2.5 text-[13px]"
+                      >
+                        <Activity className="h-4 w-4 text-slate-500" />
+                        <span>Audit logs</span>
+                      </Link>
+                    }
+                  />
+                </DropdownMenuGroup>
+
+                <DropdownMenuSeparator />
+
+                <DropdownMenuGroup>
+                  <DropdownMenuItem
+                    onClick={handleLogout}
+                    disabled={isLoggingOut}
+                    className="cursor-pointer py-2 text-[13px] font-medium text-red-600 focus:bg-red-50 focus:text-red-700"
+                  >
+                    <LogOut className="mr-2.5 h-4 w-4" />
+                    <span>{isLoggingOut ? "Logging out..." : "Log out"}</span>
+                  </DropdownMenuItem>
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </header>
 
@@ -241,26 +689,29 @@ export default function DashboardLayout({
                 </span>
                 <div className="flex items-center gap-1">
                   <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        asChild
-                        variant="ghost"
-                        size="icon"
-                        className="h-7 w-7 rounded-md text-slate-600 hover:bg-slate-200/70"
-                      >
-                        <Link href="/onboarding">
-                          <Plus className="h-4 w-4" />
-                        </Link>
-                      </Button>
+                    <TooltipTrigger
+                      render={
+                        <Link
+                          href={APP_ROUTES.ONBOARDING}
+                          aria-label="Create project"
+                          className={cn(
+                            buttonVariants({ variant: "ghost", size: "icon" }),
+                            "h-7 w-7 rounded-md text-slate-600 hover:bg-slate-200/70",
+                          )}
+                        />
+                      }
+                    >
+                      <Plus className="h-4 w-4" />
                     </TooltipTrigger>
                     <TooltipContent>Create project</TooltipContent>
                   </Tooltip>
 
                   <Button
+                    type="button"
                     variant="ghost"
                     size="icon"
-                    className="h-7 w-7 rounded-md text-slate-500 opacity-0 transition-opacity group-hover/sidebar:opacity-100 hover:bg-slate-200/70"
                     onClick={() => setSidebarOpen(false)}
+                    className="h-7 w-7 rounded-md text-slate-500 opacity-0 transition-opacity group-hover/sidebar:opacity-100 hover:bg-slate-200/70"
                   >
                     <PanelLeftClose className="h-4 w-4" />
                   </Button>
@@ -275,12 +726,12 @@ export default function DashboardLayout({
 
               <ScrollArea className="flex-1 px-2">
                 <div className="space-y-0.5">
-                  {RECENT_PROJECTS.map((proj) => {
+                  {sidebarProjects.map((proj) => {
                     const isActive = pathname?.includes(`/projects/${proj.id}`);
                     return (
                       <Link
                         key={proj.id}
-                        href={`/projects/${proj.id}/board`}
+                        href={APP_ROUTES.PROJECT_BOARD(proj.id)}
                         className={cn(
                           "flex items-center gap-2.5 rounded-[4px] px-2.5 py-2 text-[13px] font-medium transition-all duration-150",
                           isActive
@@ -303,7 +754,7 @@ export default function DashboardLayout({
                 </div>
 
                 <Link
-                  href="/projects"
+                  href={APP_ROUTES.PROJECTS}
                   className="mt-2 flex items-center gap-2 rounded-[4px] px-2.5 py-2 text-[13px] font-medium text-slate-600 transition-colors hover:bg-slate-200/60 hover:text-slate-900"
                 >
                   View all projects
@@ -317,16 +768,18 @@ export default function DashboardLayout({
               </p>
               <button
                 type="button"
+                onClick={handleFeedbackClick}
                 className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 transition-colors hover:text-slate-900"
               >
                 <MessageSquarePlus className="h-3.5 w-3.5" />
-                Give feedback
+                {feedbackSent ? "Thanks for your feedback!" : "Give feedback"}
               </button>
             </div>
           </aside>
 
           {!sidebarOpen && (
             <Button
+              type="button"
               variant="outline"
               size="icon"
               onClick={() => setSidebarOpen(true)}

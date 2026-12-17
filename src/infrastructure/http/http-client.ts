@@ -1,115 +1,185 @@
-export interface HttpRequestOptions extends RequestInit {
-  params?: Record<string, string | number | boolean | undefined>;
-  skipAuthRefresh?: boolean;
-}
+// src/infrastructure/http/http-client.ts
+import { tokenStorage } from "@/infrastructure/auth/token-storage";
 
-export class HttpError extends Error {
-  constructor(
-    public readonly status: number,
-    message: string,
-    public readonly payload?: unknown
-  ) {
-    super(message);
-    this.name = "HttpError";
-  }
-}
+export type RefreshTokenHandler = () => Promise<string | null>;
+export type UnauthorizedHandler = () => void;
 
 export class HttpClient {
-  private accessToken: string | null = null;
-  private onUnauthorized?: () => Promise<string | null>;
+  private readonly baseUrl: string;
+  private isRefreshing = false;
+  private refreshSubscribers: Array<(newToken: string | null) => void> = [];
+  private refreshHandler: RefreshTokenHandler | null = null;
+  private unauthorizedHandler: UnauthorizedHandler | null = null;
 
-  constructor(private readonly baseUrl: string) {}
-
-  setAccessToken(token: string | null) {
-    this.accessToken = token;
+  constructor(baseUrl?: string) {
+    this.baseUrl =
+      baseUrl ??
+      process.env.NEXT_PUBLIC_API_URL ??
+      process.env.NEXT_PUBLIC_API_BASE_URL ??
+      "http://localhost:3001/api/v1";
   }
 
-  getAccessToken() {
-    return this.accessToken;
+  public setRefreshHandler(handler: RefreshTokenHandler) {
+    this.refreshHandler = handler;
   }
 
-  setUnauthorizedHandler(handler: () => Promise<string | null>) {
-    this.onUnauthorized = handler;
+  public setUnauthorizedHandler(handler: UnauthorizedHandler) {
+    this.unauthorizedHandler = handler;
   }
 
-  private buildUrl(path: string, params?: HttpRequestOptions["params"]): string {
-    const cleanBase = this.baseUrl.replace(/\/$/, "");
-    const cleanPath = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${cleanBase}${cleanPath}`, typeof window !== "undefined" ? window.location.origin : "http://localhost:3000");
-    if (params) {
-      Object.entries(params).forEach(([k, v]) => {
-        if (v !== undefined && v !== null && v !== "") {
-          url.searchParams.set(k, String(v));
-        }
-      });
-    }
-    return url.toString();
+  private subscribeTokenRefresh(cb: (token: string | null) => void) {
+    this.refreshSubscribers.push(cb);
   }
 
-  async request<T>(path: string, options: HttpRequestOptions = {}): Promise<T> {
-    const { params, skipAuthRefresh, headers, ...init } = options;
-    const url = this.buildUrl(path, params);
+  private notifySubscribers(token: string | null) {
+    this.refreshSubscribers.forEach((cb) => cb(token));
+    this.refreshSubscribers = [];
+  }
 
-    const requestHeaders = new Headers(headers);
-    if (!requestHeaders.has("Content-Type") && init.body) {
-      requestHeaders.set("Content-Type", "application/json");
-    }
-    if (this.accessToken) {
-      requestHeaders.set("Authorization", `Bearer ${this.accessToken}`);
-    }
+  private async defaultRefresh(): Promise<string | null> {
+    const refreshToken = tokenStorage.getRefreshToken();
+    if (!refreshToken) return null;
 
-    const response = await fetch(url, {
-      ...init,
-      headers: requestHeaders,
-      credentials: "include",
+    const res = await fetch(`${this.baseUrl}/auth/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refreshToken }),
     });
 
-    if (response.status === 401 && !skipAuthRefresh && this.onUnauthorized) {
-      const refreshedToken = await this.onUnauthorized();
-      if (refreshedToken) {
-        return this.request<T>(path, { ...options, skipAuthRefresh: true });
+    if (!res.ok) return null;
+
+    const data = await res.json();
+    const nextAccessToken: string | undefined =
+      data.accessToken ?? data.data?.accessToken;
+    const nextRefreshToken: string | undefined =
+      data.refreshToken ?? data.data?.refreshToken ?? refreshToken;
+    const expiresIn: number | undefined =
+      data.expiresIn ?? data.data?.expiresIn;
+
+    if (!nextAccessToken) return null;
+
+    tokenStorage.set({
+      accessToken: nextAccessToken,
+      refreshToken: nextRefreshToken,
+      expiresAt: expiresIn ? Date.now() + expiresIn * 1000 : undefined,
+    });
+
+    return nextAccessToken;
+  }
+
+  public forceLogout() {
+    tokenStorage.clear();
+    this.unauthorizedHandler?.();
+  }
+
+  public async request<T>(
+    path: string,
+    init: RequestInit = {},
+    isRetry = false,
+  ): Promise<T> {
+    const accessToken = tokenStorage.getAccessToken();
+    const headers = new Headers(init.headers);
+
+    if (!headers.has("Content-Type") && !(init.body instanceof FormData)) {
+      headers.set("Content-Type", "application/json");
+    }
+
+    if (accessToken) {
+      headers.set("Authorization", `Bearer ${accessToken}`);
+    }
+
+    const response = await fetch(`${this.baseUrl}${path}`, {
+      ...init,
+      headers,
+    });
+
+    if (
+      response.status === 401 &&
+      !isRetry &&
+      !path.includes("/auth/refresh")
+    ) {
+      if (this.isRefreshing) {
+        return new Promise<T>((resolve, reject) => {
+          this.subscribeTokenRefresh(async (newToken) => {
+            if (!newToken) {
+              reject(new Error("Session expired"));
+              return;
+            }
+            try {
+              resolve(await this.request<T>(path, init, true));
+            } catch (err) {
+              reject(err);
+            }
+          });
+        });
+      }
+
+      this.isRefreshing = true;
+      try {
+        const newToken = this.refreshHandler
+          ? await this.refreshHandler()
+          : await this.defaultRefresh();
+
+        this.notifySubscribers(newToken);
+
+        if (!newToken) {
+          this.forceLogout();
+          throw new Error("Refresh token expired");
+        }
+
+        return this.request<T>(path, init, true);
+      } catch (error) {
+        this.notifySubscribers(null);
+        this.forceLogout();
+        throw error;
+      } finally {
+        this.isRefreshing = false;
       }
     }
 
-    const text = await response.text();
-    const data = text ? JSON.parse(text) : null;
-
     if (!response.ok) {
-      throw new HttpError(response.status, data?.message || response.statusText, data);
+      const errorBody = await response.text().catch(() => "");
+      throw new Error(errorBody || `HTTP ${response.status}`);
     }
 
-    return (data?.data ?? data) as T;
+    if (response.status === 204) {
+      return undefined as T;
+    }
+
+    return response.json() as Promise<T>;
   }
 
-  get<T>(path: string, options?: HttpRequestOptions) {
-    return this.request<T>(path, { ...options, method: "GET" });
+  get<T>(path: string, init?: RequestInit) {
+    return this.request<T>(path, { ...init, method: "GET" });
   }
 
-  post<T>(path: string, body?: unknown, options?: HttpRequestOptions) {
+  post<T>(path: string, body?: unknown, init?: RequestInit) {
     return this.request<T>(path, {
-      ...options,
+      ...init,
       method: "POST",
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: body instanceof FormData ? body : JSON.stringify(body),
     });
   }
 
-  patch<T>(path: string, body?: unknown, options?: HttpRequestOptions) {
+  patch<T>(path: string, body?: unknown, init?: RequestInit) {
     return this.request<T>(path, {
-      ...options,
+      ...init,
       method: "PATCH",
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: JSON.stringify(body),
     });
   }
 
-  put<T>(path: string, body?: unknown, options?: HttpRequestOptions) {
+  put<T>(path: string, body?: unknown, init?: RequestInit) {
     return this.request<T>(path, {
-      ...options,
+      ...init,
       method: "PUT",
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: JSON.stringify(body),
     });
   }
 
-  delete<T>(path: string, options?: HttpRequestOptions) {
-    return this.request<T>(path, { ...options, method: "DELETE" });
+  delete<T>(path: string, init?: RequestInit) {
+    return this.request<T>(path, { ...init, method: "DELETE" });
   }
 }
+
+export const httpClient = new HttpClient();

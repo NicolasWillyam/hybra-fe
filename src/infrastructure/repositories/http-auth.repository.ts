@@ -9,6 +9,7 @@ import {
 } from "@/domain/repositories/auth.repository";
 import { HttpClient } from "../http/http-client";
 import { UserDto, UserMapper } from "../mappers/user.mapper";
+import { tokenStorage } from "@/infrastructure/auth/token-storage";
 
 export class HttpAuthRepository implements AuthRepository {
   constructor(private readonly http: HttpClient) {}
@@ -17,11 +18,18 @@ export class HttpAuthRepository implements AuthRepository {
     const res = await this.http.post<{
       accessToken: string;
       refreshToken?: string;
+      tokenType?: string;
+      expiresIn?: number;
       user?: UserDto;
     }>("/auth/login", input, { skipAuthRefresh: true });
 
+    console.log("login res:", res);
+
     this.http.setAccessToken(res.accessToken);
+    tokenStorage.save(res);
+
     const user = res.user ? UserMapper.toDomain(res.user) : await this.getMe();
+    console.log("login user:", user);
 
     return {
       user,

@@ -3,6 +3,7 @@ export const APP_ROUTES = {
   LOGIN: "/login",
   REGISTER: "/register",
   FORGOT_PASSWORD: "/forgot-password",
+  WORKS: "/works",
   PROJECTS: "/projects",
   PROJECT_BOARD: (projectId: string) => `/projects/${projectId}/board`,
   PROJECT_LIST: (projectId: string) => `/projects/${projectId}/list`,
